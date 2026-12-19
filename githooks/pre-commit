@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# ─────────────────────────────────────────────────────────────────────────────
+# pre-commit: barreira contra segredos no repositório (que é PÚBLICO).
+#
+# Corre sozinho antes de cada "git commit". Bloqueia o commit se:
+#   1. algum ficheiro sensível estiver a ser adicionado (.env, bases de dados,
+#      chaves, logs, deploy.conf);
+#   2. alguma linha nova parecer um segredo (APP_SECRET real, chave/segredo de
+#      API, token do GitHub, chave privada).
+#
+# Ativação (uma vez por clone):  git config core.hooksPath githooks
+#
+# Se for um falso positivo e tiver a certeza absoluta, pode passar com
+# "git commit --no-verify". Pense duas vezes: depois de publicado, um segredo
+# tem de ser considerado comprometido, mesmo que se apague o commit.
+# ─────────────────────────────────────────────────────────────────────────────
+set -euo pipefail
+
+blocked=0
+warn() { printf '[pre-commit] BLOQUEADO: %s\n' "$*" >&2; blocked=1; }
+
+# ── 1. Nomes de ficheiros proibidos ──────────────────────────────────────────
+while IFS= read -r f; do
+    case "$f" in
+        .env.example) ;;  # modelo público, sem valores reais
+        .env|.env.*|*/.env|*/.env.*)   warn "ficheiro de ambiente: $f" ;;
+        *.db|*.db-journal|*.sqlite|*.sqlite3) warn "base de dados: $f" ;;
+        *.key|*.pem|id_rsa*|id_ed25519*)      warn "chave: $f" ;;
+        data/*|logs/*|*.log)                  warn "dados/logs locais: $f" ;;
+        deploy.conf)                          warn "configuração local do deploy: $f" ;;
+    esac
+done < <(git diff --cached --name-only --diff-filter=ACMR)
+
+# ── 2. Conteúdo das linhas adicionadas ───────────────────────────────────────
+# Só olha para linhas novas (+), e ignora o .env.example e o próprio hook,
+# que contêm os nomes das variáveis de propósito.
+patterns=(
+    'APP_SECRET[[:space:]]*=[[:space:]]*[0-9a-fA-F]{32,}'                       # APP_SECRET real (hex)
+    '(API|SECRET|PRIVATE)_?(KEY|SECRET)[[:space:]]*[=:][[:space:]]*["'"'"']?[A-Za-z0-9]{40,}'  # chave/segredo de API
+    'gh[pousr]_[A-Za-z0-9]{30,}'                                                # token do GitHub
+    '-----BEGIN [A-Z ]*PRIVATE KEY-----'                                        # chave privada
+)
+added="$(git diff --cached -U0 --diff-filter=ACMR -- . ':(exclude).env.example' ':(exclude)githooks/pre-commit' \
+         | grep -E '^\+[^+]' || true)"
+for p in "${patterns[@]}"; do
+    if hits="$(printf '%s\n' "$added" | grep -E -- "$p")"; then
+        # Mostra só o início da linha, para não reimprimir o segredo inteiro.
+        while IFS= read -r line; do
+            warn "possível segredo: ${line:0:40}…"
+        done <<< "$hits"
+    fi
+done
+
+if [ "$blocked" -ne 0 ]; then
+    printf '[pre-commit] Retire estes itens do commit (git restore --staged <ficheiro>) e tente de novo.\n' >&2
+    exit 1
+fi
+exit 0

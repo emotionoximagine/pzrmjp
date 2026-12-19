@@ -1,0 +1,32 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Configuração do deploy (./deploy.sh)
+#
+#   cp deploy.conf.example deploy.conf
+#
+# O deploy.conf NÃO é versionado (está no .gitignore): tem o endereço do seu
+# servidor, que não precisa de estar num repositório público.
+# Aqui não há nenhum segredo. Senhas, chaves da exchange e o .env do servidor
+# nunca passam por este ficheiro nem pelo deploy.
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Destino do SSH: utilizador@máquina ou um alias de ~/.ssh/config.
+# Funciona com senha (pedida uma vez por deploy) ou com chave.
+SSH_HOST=utilizador@servidor.local
+
+# Pasta do projeto no servidor (um clone do repositório GitHub).
+# Entre aspas: assim o "~" é a pasta pessoal do SERVIDOR, não a desta máquina.
+REMOTE_DIR="~/bot-futures"
+
+# Nome da unidade systemd que corre o bot (veja com: systemctl list-units | grep -i bot)
+SERVICE=bot-futures
+
+# "system" → unidade em /etc/systemd/system (reinicia com sudo; pede a senha no início)
+# "user"   → unidade em ~/.config/systemd/user (reinicia com systemctl --user ...)
+SERVICE_SCOPE=system
+
+# Endereço que o deploy consulta, NO PRÓPRIO SERVIDOR, para confirmar que o painel
+# voltou a responder depois do restart.
+HEALTH_URL=http://127.0.0.1:8080/login
+
+# Branch que o servidor segue. Só este branch é publicado.
+DEPLOY_BRANCH=main
